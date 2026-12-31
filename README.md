@@ -1,76 +1,51 @@
-# Retention Lift Lab
+# Retention Lift Lab · Customer reactivation
 
-**If only one customer in five can receive an offer, should the team contact people most likely to leave or people most likely to respond?**
+**Does a retail email bring customers back?** In a randomized field experiment with 64,000 customers, sending one of two emails increased the two-week visit rate by **6.09 percentage points**. The purchase increase was much smaller at **0.50 points**.
 
-This reproducible simulation separates risk prediction from causal targeting. A five-fold doubly robust learner trains on 12,000 observational records. An independent randomized experiment with 30,000 synthetic customers evaluates the resulting policies. A second experiment deliberately misspecifies the models and weakens overlap to expose failure modes.
+[Interactive report](index.html) · [Aggregate results](campaign.json) · [Analysis](campaign.py) · [Tests](test_campaign.py)
 
-[Interactive report](index.html) · [Policy estimates](policies.csv) · [Simulation diagnostics](stress.csv) · [Replication data](trials.csv)
+Download the report and open it locally. The two-week outcomes measure re-engagement and conversion. Long-term retention was outside the observation window.
 
-Download the repository and open `index.html` in a browser. The dashboard runs offline.
+## Randomized comparison
 
-## Decision at a 20% budget
-
-With 6,000 offers per policy, targeting estimated treatment effects instead of baseline churn risk increased estimated retention by **3.10 percentage points** across all eligible customers. The paired 95% interval was **2.64 to 3.55 points**. This is a simulated comparison, not a measured business outcome.
-
-| Targeting rule | Incremental retention vs. no offers | 95% interval | Known simulated effect |
+| Assigned group | Customers | Visited | Purchased |
 |---|---:|---:|---:|
-| Random | −0.20 pp | −0.62 to 0.21 | 0.11 pp |
-| Highest untreated churn risk | 0.33 pp | −0.12 to 0.77 | 0.61 pp |
-| Highest predicted uplift | 3.42 pp | 3.03 to 3.81 | 3.40 pp |
-| Oracle upper bound on expected lift | 4.06 pp | 3.63 to 4.50 | 3.86 pp |
+| No email | 21,306 | 10.62% | 0.57% |
+| Men's merchandise | 21,307 | 18.28% | 1.25% |
+| Women's merchandise | 21,387 | 15.14% | 0.88% |
 
-Risk and responsiveness diverge by design. The offer can even reduce retention for some customers. Selecting customers solely by churn risk ignores this possibility. A real campaign would need a prospectively randomized pilot, offer costs, contact preferences and a margin-based objective.
+The pooled difference in proportions compares assignment to either email with no email. Independent-arm standard errors give approximate 95% intervals of **5.54 to 6.63 points** for visits and **0.35 to 0.64 points** for purchases. Only 578 customers bought anything. These results concern a single historical experiment.
 
-## Identification and estimation
+## Who should receive a limited campaign?
 
-**Data-generating process.** Four standardized covariates represent usage, tenure, support burden and price sensitivity. Assignment in the observational sample depends on these variables and nonlinear interactions. Potential retention probabilities use separate logistic response curves. Only the observed outcome is used for fitting. The full equations and seeds are in [study.py](study.py).
+Randomly separate 40,000 training customers from 24,000 evaluation customers. Use pre-campaign recency, historical spending, category purchases, new-customer status, channel and area type. Fit separate ridge regressions for visits with and without email. Clip predictions to the unit interval. Both policies allocate 4,800 emails, or 20% of the evaluation set.
 
-**Estimand.** Let A be the offer, Y be binary retention, e the propensity and m₀, m₁ the conditional response probabilities. Under consistency, conditional exchangeability, positivity and no interference, the mean of the augmented inverse probability weighted score estimates the average retention effect.
+| Allocation policy | Estimated additional visits per 100 eligible customers | Approximate 95% interval |
+|---|---:|---:|
+| Random, in expectation | 1.25 | 1.08 to 1.43 |
+| Highest predicted visit rate with email | 1.77 | 1.30 to 2.25 |
+| Highest predicted incremental response | 1.98 | 1.58 to 2.39 |
 
-```text
-score = m₁ − m₀ + A(Y − m₁)/e − (1 − A)(Y − m₀)/(1 − e)
+For a held-out customer let A indicate email assignment, Y the visit, p = 2/3 the design probability and m1 and m0 the fitted visit probabilities. Compute the augmented inverse probability weighted score
+
+```
+D = m1 - m0 + A (Y - m1) / p - (1 - A) (Y - m0) / (1 - p)
 ```
 
-The observational analysis fits logistic nuisance models outside each held fold and clips estimated propensities to [0.02, 0.98]. A ridge regression of held-out scores on nonlinear customer features supplies an uplift ranking. The risk benchmark uses the predicted probability of leaving without treatment. As a diagnostic, the naive retention difference was −18.56 points. The adjusted estimate was +2.31 points, with a 95% interval of +0.67 to +3.94. The known conditional effect averaged +0.85 points in that sample.
+Average the policy indicator times D over all eligible customers. The comparison assumes consistency, no interference and randomization. The paired difference is **+0.21 points** with a 95% interval from **−0.20 to +0.61**. The evidence does not clearly favor incremental targeting over visit propensity. The intervals condition on the fitted policies and observed evaluation features. A prospective comparison with margin and unsubscribe outcomes would better inform a rollout.
 
-**Policy evaluation.** A separate simulation assigns offers at random with probability 0.5. Rankings use customer features and models frozen before observing trial responses. Each policy flags exactly the allowed fraction of customers. Its value relative to no offers is the mean of its selection indicator times the randomized-trial score. For the paired contrast, multiply the same score by the difference in selection indicators. This retains covariance between policies. Only the oracle benchmark uses unobserved truth.
+## Reproduce the main study
 
-**Uncertainty.** Normal intervals use empirical standard errors of the individual contributions. Policy intervals are approximate and condition on the fitted rankings. They omit model retraining uncertainty and are pointwise across budgets. The dashboard shows six possible capacities, not six independent experiments. The 20% example illustrates a decision rather than a statistically selected optimum.
-
-## Stress test
-
-The study uses 100 seeds at each of two selection strengths, with 2,500 customers per draw. Each cohort is evaluated four times. Rich models include the nonlinear terms used to generate the data. Restricted models omit interactions and curvature. All specifications use identical folds within a draw.
-
-| Correct nonlinear terms in | Standard selection RMSE | Strong selection RMSE |
-|---|---:|---:|
-| Both models | 1.96 pp | 2.81 pp |
-| Propensity only | 2.07 pp | 3.16 pp |
-| Response only | 1.84 pp | 2.78 pp |
-| Neither | 7.26 pp | 16.89 pp |
-
-With stronger assignment selection and both models rich, the fraction of propensities clipped increased from 1.31% to 12.19%. Weaker overlap made the same estimator less precise. Correctly modeling one component helped in this simulation, but clipping can introduce bias even if the propensity model is correct.
-
-Each replication measures error against the conditional effects averaged over that draw's covariates. Coverage in [stress.py](stress.py) uses the dispersion of score minus known individual conditional effect as a simulation diagnostic. It is not an interval available on real records. The CSV reports the Monte Carlo standard error of mean bias. With 100 runs, estimated coverage near 95% has roughly 2.2 percentage points of Monte Carlo standard error.
-
-## Reproduction
-
-Tested with Python 3.12 and NumPy 2.5.5. No credentials or external datasets are required.
+Python 3.12 and NumPy. The program checks the source digest and emits only aggregate results.
 
 ```sh
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python -m unittest -v
-python study.py
-python stress.py
-python report.py
+python3 -m pip install -r requirements.txt
+curl -fL 'https://github.com/maks-sh/scikit-uplift-data/releases/download/hillstrom-v1/hillstorm_no_indices.csv.gz' -o ../trial.csv.gz
+python3 campaign.py ../trial.csv.gz
+python3 field_report.py
+python3 -m unittest test_campaign
 ```
 
-- [study.py](study.py) simulates cohorts, fits ridge-stabilized logistic models with Newton updates, builds scores and evaluates policies.
-- [stress.py](stress.py) produces 800 model-by-cohort comparisons using three parallel workers.
-- [report.py](report.py) renders the dashboard from the CSVs.
-- [test_study.py](test_study.py) verifies fold separation, budget constraints, the randomized evaluation guard, score arithmetic and isolation of simulator truth.
+**Source.** Kevin Hillstrom, [MineThatData E-Mail Analytics and Data Mining Challenge](https://blog.minethatdata.com/2008/03/minethatdata-e-mail-analytics-and-data.html), 2008. See the [dataset description](https://www.tensorflow.org/datasets/catalog/hillstrom) and [scikit-uplift mirror](https://github.com/maks-sh/scikit-uplift-data/releases/tag/hillstrom-v1). The customer-level records are excluded.
 
-## Scope
-
-The simulator deliberately makes all confounders observable. Unmeasured confounding, changing treatment effects, customer interference and changing offer costs could overturn the conclusions. The model does not validate a targeting decision on any real population. This project contains synthetic data only.
+Earlier simulation code remains as a separate methodological exercise. Its simulated churn and treatment effects do not enter the study above. Running the earlier report script in this directory replaces the dashboard. Run `python3 field_report.py` to restore the field experiment.
